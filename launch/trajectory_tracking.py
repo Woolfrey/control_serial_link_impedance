@@ -42,7 +42,7 @@ def launch_setup(context, *args, **kwargs):
     )
 
     relay = Node(
-        package    = 'serial_link_velocity_control',
+        package    = 'serial_link_impedance_control',
         executable = 'joint_command_relay',
         name       = 'joint_command_relay',
         output     = 'screen',
