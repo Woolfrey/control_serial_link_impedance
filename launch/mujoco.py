@@ -12,14 +12,12 @@ def launch_setup(context, *args, **kwargs):
 
     package_share_dir = get_package_share_directory('serial_link_impedance_control')
 
-    mujoco_directory = os.path.join(package_share_dir, 'mujoco')
-
     model = LaunchConfiguration('model').perform(context)
 
     scene_map = {
-        'iiwa14': os.path.join(mujoco_directory, 'kuka_iiwa_14/scene.xml'),
-        'panda':  os.path.join(mujoco_directory, 'franka_emika_panda/scene.xml'),
-        'sawyer': os.path.join(mujoco_directory, 'rethink_robotics_sawyer/scene.xml')
+        'iiwa14': os.path.join(package_share_dir, 'model/iiwa14/scene.xml'),
+        'sawyer': os.path.join(package_share_dir, 'model/sawyer/scene.xml'),
+        'panda' : os.path.join(package_share_dir, 'model/panda/scene.xml')
     }
     
     scene = scene_map[model]
@@ -31,7 +29,7 @@ def launch_setup(context, *args, **kwargs):
         arguments  = [scene],
         parameters = [{"joint_state_topic_name"   : "joint_states"},
                       {"joint_command_topic_name" : "joint_commands"},
-                      {"control_mode"             : "TORQUE"},
+                      {"control_mode"             : "TORQUE"}, # MuJoCo package runs in POSITION, VELOCITY, or TORQUE mode.
                       {"simulation_frequency"     : 1000},
                       {"visualisation_frequency"  : 20},
                       {"camera_focal_point"       : [0.0, 0.0, 0.5]},
@@ -49,7 +47,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model',
             default_value = 'iiwa14',
-            description = 'Subfolder name in mujoco_menagerie containing scene.xml'
+            description = 'Name of robot in the model folder containing scene.xml file'
         ),
         OpaqueFunction(function=launch_setup)
     ])
