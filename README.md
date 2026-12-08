@@ -1,236 +1,347 @@
-<a id="top"></a>
-# 🎛️ Serial Link Impedance Control
+# 🔧 Serial Link Impedance Control
 
-This repository contains a ROS2 package with various configuration & launch files for controlling serial link robot arms with joint and Cartesian impedance control. It has several models provided:
-- The Kuka iiwa14,
-- The Franka Panda, and
-- The Rethink Robotics Sawyer
+This repository implements the `SerialLinkImpedance` control class from [RobotLibrary](https://github.com/Woolfrey/software_robot_library) using my custom [ROS2 actions servers](https://github.com/Woolfrey/server_serial_link). It features:
 
-but you can use it on any serial link robot provided you have the URDF file.
+- Joint impedance control, and
+- Cartesian impedance control.
 
-<p align="center"/>
-  <img src="/doc/kuka.gif" width="150" height="auto"/>
-  <img src="/doc/panda.gif" width="150" height="auto"/>
-  <img src="/doc/sawyer.gif" width="150" height="auto"/>
-</p>
+> [!IMPORTANT]
+> The `SerialLinkImpedance` control class in RobotLibrary does **not** utilize any dynamic properties of the robot arm. This is good if you don't have an accurate dynamic model of your robot, but the trajectory tracking will be poorer compared to the `SerialLinkTorque` control class.
 
-It uses the [serial_link_action_client](https://github.com/Woolfrey/client_serial_link) to send goals to the [serial_link_action_server](https://github.com/Woolfrey/server_serial_link). The latter implements [RobotLibrary](https://github.com/Woolfrey/software_robot_library) for the real-time control algorithms. It is designed to interact with the [mujoco_ros2](https://github.com/Woolfrey/mujoco_ros2) package for simulation, but you can easily swap this out for a real robot provided you establish the correct communication channels.
-
-This package primarily serves as an example of how to implement the [serial_link_action_client](https://github.com/Woolfrey/client_serial_link) and [serial_link_action_server](https://github.com/Woolfrey/server_serial_link) packages to control a robot arm. You can fork it, and modify it, to get it running for any other robot arm, provided you have a valid URDF 🦾
-
-:sparkles: Features include:
-- Joint & Cartesian impedance control,
-- Real-time trajectory tracking,
-- Real-time control of the endpoint with a joystick,
-- Real-time control of the endpoint with an interactive marker in RViz,
-- Configuration files to rapidly change preset joint positions, endpoint poses, etc.
+> [!WARN]
+> The Cartesian impedance control algorithm cannot guarantee joint limit avoidance. If the robot is redundant, the default redundant task will attempt to keep the joints in the middle of their operating range.
 
 > [!NOTE]
-> This package implements the `SerialLinkImpedance` control class from [RobotLibrary](https://github.com/Woolfrey/software_robot_library) which **does not** utilize inertia. This is done deliberately because many robot models have very poor dynamic modeling.
+> If you have an adequate dynamic model and wish to implement more sophisticated torque control then check out [this](https://github.com/woolfrey/control_serial_link_torque) instead.
 
-The diagram below shows how all the components interact:
+This package simulates three common torque-controlled robots using [MuJoCo](https://mujoco.org/) and my  [ROS 2 MuJoCo bridge](https://github.com/woolfrey/mujoco_ros2). The repository can also be adapted to control a real robot if you have the URDF model.
 
 <p align="center">
-  <img src="doc/interaction_diagram.png" width="1000" height="auto"/>
+    <img src="doc/iiwa.gif"   height="200" width="auto" loading="lazy"/>
+    <img src="doc/panda.gif"  height="200" width="auto" loading="lazy"/>
+    <img src="doc/sawyer.gif" height="200" width="auto" loading="lazy"/>
 </p>
 
-#### :compass: Navigation
-- [Requirements](#clipboard-requirements)
-- [Installation](#floppy_disk-installation)
-- [Configuration Files](#gear-configuration-files)
-- [Launch Files](#rocket-launch-files)
-- [Contributing](#handshake-contributing)
-- [Citing this Repository](#bookmark_tabs-citing-this-repository)
-- [License](#scroll-license)
+The diagram below illustrates the basic components:
 
-## :clipboard: Requirements
+```mermaid
+flowchart TB
 
-> [!NOTE]
-> This package was built and tested using Ubuntu 22.04, ROS2 Humble, and MuJoCo 3.2.0.
+%% Definitions
 
-- [Ubuntu 22.04](https://ubuntu.com/blog/tag/22-04-lts), or later,
-- [ROS2 Humble](https://docs.ros.org/en/humble/index.html), or later, the
-- The [serial link interfaces](https://github.com/Woolfrey/interface_serial_link) package,
-- The [serial_link_action_server](https://github/com/Woolfrey/server_serial_link) package,
-- The [serial_link_action_client](https://github/com/Woolfrey/client_serial_link) package,
-- [Robot Library](https://github.com/Woolfrey/software_robot_library) (for the serial link action server), and
-- The [mujoco_ros2](https://gitub.com/Woolfrey/mujoco_ros2) (optional).
-- 
-[:top: Back to Top.](#top)
+library[Robot <br> Library]
+server[Action <br> Server]
+client[Action <br> Client]
+robot[Robot]
 
-## :floppy_disk: Installation
+%% Relationships
 
-Download and install all the necessary packages listed above. Your directory structure should end up looking something like this:
+library --->|algorithms| server
+client ---> |coordination| server
+server ---> |joint <br> torques| robot
 
 ```
-workspace/
-├── software_robot_library/
-└── ros2_ws/
-    ├── build/
-    ├── install/
-    ├── log/
-    └── src/
-        ├── client_serial_link/
-        ├── control_serial_link_impedance/
-        ├── interface_serial_link/
-        ├── mujoco_ros2/ (optional)
-        └── server_serial_link/
-```
 
-[:top: Back to Top.](#top)
+#### 🧭 Navigation
+- [Overview](#-overview)
+- [Installation](#-installation)
+- [Usage](#-usage)
+- [Details](#-details)
+- [License](#-license)
 
-## :gear: Configuration Files
+## 🌐 Overview
 
-Inside the `config/` directory are all the configuration files to change parameters & performance of the controller.
+There are two main demonstrations in this repository:
 
-| File | Description |
-|------|-------------|
-| `config/control_parameters.yaml` | Contains variables like feedback gains, control frequency, and parameters for the QP solver. |
-| `config/tolerances.yaml` | Contains maximum permissable errors in position, velocity tracking. The action servers will abort when violated. |
-| `config/wii_nunchuck.yaml` | Used by the `follow_twist` action. It specifies button mapping for manually controlling the speed of the endpoint. |
-| `config/<robot_model>/endpoint_poses.yaml` | Pre-defined Cartesian poses that can be used to generate Cartesian trajectories, and are called by name in the client. |
-| `config/<robot_model>/joint_configurations.yaml` | Pre-defined joint positions use for moving the robot between different configurations. They are called by name in the client. |
+1. Trajectory tracking in both joint and Cartesian space.
+2. Following a transform with the robot endpoint.
 
-You can play around with them and see how they work.
+### Trajectory Tracking
 
-[:top: Back to Top.](#top)
+This demo uses the `TrackJointTrajectory` and `TrackCartesianTrajectory` actions defined in the [interface repository](https://github.com/woolfrey/interface_serial_link). YAML files in `config/` define joint waypoints and Cartesian wayposes. These are loaded at runtime to generate a dictionary of available commands.
 
-## :rocket: Launch Files
+Entering a command in the terminal sends the corresponding goal to the action server, which computes feedback control in real time.
 
-> [!NOTE]
-> I use bash scripts to simultaneously run the action client, and launch the action server. You need to run the client (instead of launch) so that its possible to type commands in to the terminal.
-
-There are 3 bash script you can run. From the `control_serial_link_velocity/` directory you can run:
-- `./launch_follow_transform.py <robot_model>` to move the robot around with an interactive marker,
-- `./launch_follow_twist.py <robot_model>` to move the robot around with joystick, or
-- `./launch_trajectory_tracking.py <robot_model>` to run the Cartesian trajectory.
-
-`<robot_model>` is an argument that is either:
-- `iiwa14`,
-- `panda`, or
-- `sawyer`.
-
-The client will launch in your current terminal. Another terminal will open up for the action server.
+Upon completion, a statistical summary of the tracking performance is printed.
 
 <p align="center">
-  <img src="doc/bash_script_launch.png" width="600" height="auto" loading="lazy" />
+    <img src="doc/track_trajectory.gif" width="600" height="auto" loading="lazy" />
 </p>
 
-### mujoco.py
+#### Joint Trajectory Tracking
 
-If you don't have a real robot, you can use this [MuJoCo simulation](https://github.com/Woolfrey/mujoco_ros2). Inside the `launch/mujoco.py` file you need to specify where MuJoCo Menagerie is located:
+A trajectory class generates a cubic spline using the waypoints defined in `config/<robot_model>/joint_configurations.yaml`. The action server queries the desired state and passes it to the controller, which computes the required joint torques.
 
-```
-mujoco_menagerie_directory = "directory/for/mujoco_menagerie"
-```
+#### Cartesian Trajectory Tracking
 
-Open a terminal, and run `ros2 launch serial_link_velocity_control mujoco.py model:=<model_name>` and it should start. Again, the options for `<model_name>` are:
-- `iiwa14`,
-- `panda`, or
-- `sawyer`.
-
-You should also see the joint states being published, and the joint command topic ready to control the robot:
-
-<p align = "center">
-  <img src="doc/mujoco_ros2.png" width="600" height="auto"/>
-</p>
+A trajectory class generates a _Cartesian_ spline using wayposes defined in `config/<robot_model>/endpoint_poses.yaml`. It generates the desired pose, twist, and acceleration of the robot endpoint. The controller uses these to compute feedback control and optimise the joint torques.
 
 ### Following a Transform
 
-This action server solves the real-time Cartesian impedance control to enable the robot to follow a desired `tf2:transform`. It uses an interactive marker within Rviz, from the `serial_link_interfaces` repository which as the `interactive_marker` node. But you can set up the action server to follow any transform, such as following an object in real time.
+This demo uses the `FollowTransform` action defined in the [interface repository](https://github.com/woolfrey/interface_serial_link). A custom node (also defined in the interface repository) publishes an interactive transform marker that can be moved around in RViz. The controller computes closed-loop feedback control to follow it.
 
-You run it with:
-```
-./launch_follow_transform.sh <model_name>
-```
-and the relevant action clients & servers will start up.
-
-In the client terminal:
-1. Type `ready` to move the robot in to the ready configuration,
-2. Move the interactive marker in the RViz window somewhere close to the robot end-effector transform, and
-3. Type `follow` in the client terminal.
-
-You should be able to drag around the interactive marker and the robot will automatically follow.
+This demo also uses the `TrackJointTrajectory` action to move the robot between its `home` and `ready` configurations as defined in `config/<robot_model>/joint_configurations.yaml`.
 
 <p align="center">
-  <img src="doc/follow_transform.gif" width="600" height="auto"/>
+    <img src="doc/follow_transform.gif" width="600" height="auto" loading="lazy" />
 </p>
 
-### Following a Velocity Command (Twist)
+## 💾 Installation
 
-This action server enables you to command the endpoint velocity in real time, using a twist (linear & angular velocity). In this demo, it launches a ROS2 `joy` node, and the `joy_twist_mapper` node from `serial_link_interfaces`. But you can modify the goal sent from the client to follow any `geometry_msgs::msg::TwistStamped` topic.
-
-```
-./launch_follow_twist.sh <model_name>
-```
-and the relevant action clients & servers will start up.
-
-In the client terminal:
-1. Type `ready` to move the robot in to the ready configuration,
-2. Type `follow` in the client terminal.
-
-When a joystick is plugged in, certain joystick and button commands will move the robot. You can change the joystick mapping in the `config/wii_nunchuck.yaml` file, or write your own.
-
-<p align="center">
-  <img src="doc/follow_twist.gif" width="600" height="auto"/>
-</p>
-
-### Cartesian Trajectory Tracking
-
-This enables Cartesian trajectory tracking using the waypoints specified in the `endpoint_poses.yaml` file. You can start it up with:
+After installation, your workspace should have the following structure:
 
 ```
-./launch_track_trajectory.sh <model_name>
+workspace/
+    ├── software_robot_library/
+    └── ros2/
+        ├── client_serial_link/
+        ├── control_serial_link_impedance/
+        ├── interface_serial_link/
+        ├── mujoco_ros2/
+        └── server_serial_link/
 ```
 
-This will start up the clients & servers for both joint & Cartesian velocity control:
-1. Type `ready` to move the robot to the start configuration.
-2. Try commands like `up`, `down`, `left`, `right`, etc. to move the endpoint of the robot in different directions.
+### 1. Install RobotLibrary
 
-Type `options` to see what is available.
+1.1 Navigate to the root of your workspace and clone the `RobotLibrary` repository:
 
-<p align="center">
-  <img src="doc/trajectory_tracking.gif" width="600" height="auto"/>
-</p>
-
-[:top: Back to Top.](#top)
-
-## :handshake: Contributing
-
-Contributions to this repositore are welcome! Feel free to:
-1. Fork the repository,
-2. Implement your changes / improvements, then
-3. Issue a pull request.
-
-If you're looking for ideas, you can always check the [Issues tab](https://github.com/Woolfrey/control_kuka_velocity/issues) for those with :raising_hand: [OPEN]. These are things I'd like to implement, but don't have time for. It'd be much appreciated, and you'll be tagged as a contributor :sunglasses:
-
-[:top: Back to Top.](#top)
-## :bookmark_tabs: Citing this Repository
-
-If you find this code useful, spread the word by acknowledging it. Click on `Cite this repository` under the **About** section in the top-right corner of this page :arrow_upper_right:.
-
-Here's an APA reference:
-```
-Woolfrey, J. (2025, August 15). *Serial link impedance control* (Version 2.0.0) [Computer software]. GitHub. https://github.com/Woolfrey/control_serial_link_impedance
+```bash
+git clone https://github.com/Woolfrey/software_robot_library.git
 ```
 
-Here's a BibTeX reference:
-```
-@misc{woolfrey_serial_link_impedance_control_2025,
-  author       = {Woolfrey, Jon},
-  title        = {Serial Link Impedance Control},
-  year         = {2025},
-  month        = {aug},
-  note         = {Version 2.0.0},
-  url          = {https://github.com/Woolfrey/control_serial_link_impedance},
-  howpublished = {\url{https://github.com/Woolfrey/control_serial_link_impedance}},
-}
+1.2 Navigate into the repository and install it:
+
+```bash
+cd software_robot_library
+cmake -B build -DROBOT_LIBRARY_BUILD=SerialLink
+cmake --build build -j$(nproc)
+sudo cmake --install build
 ```
 
-[:top: Back to Top.](#top)
+### 2. Clone and build ROS 2 repositories
 
-## :scroll: License
+2.1 Navigate back to the root of the workspace and make another directory for the ROS 2 packages:
 
-This software package is licensed under the [GNU General Public License v3.0 (GPL-3.0)](https://choosealicense.com/licenses/gpl-3.0/). You are free to use, modify, and distribute this package, provided that any modified versions also comply with the GPL-3.0 license. All modified versions must make the source code available and be licensed under GPL-3.0. The license also ensures that the software remains free and prohibits the use of proprietary restrictions such as Digital Rights Management (DRM) and patent claims. For more details, please refer to the [full license text](LICENSE).
+```bash
+cd ..
+mkdir ros2 && cd ros2
+```
 
-[:top: Back to Top.](#top)
+2.2 Clone the repositories:
+
+```bash
+git clone https://github.com/Woolfrey/control_serial_link_impedance.git
+git clone https://github.com/Woolfrey/client_serial_link.git
+git clone https://github.com/Woolfrey/interface_serial_link.git
+git clone https://github.com/Woolfrey/server_serial_link.git
+git clone https://github.com/Woolfrey/mujoco_ros2.git # OPTIONAL
+```
+
+- `client_serial_link` contains the action client which is used to coordinate the robot,
+- `interface_serial_link` defines custom actions and messages required by both the client and server, and
+- `server_serial_link` uses the control and trajectory generation classes in `RobotLibrary`.
+
+The `mujoco_ros2` package isn't necessary if you wish to modify this repository to control your own real or simulated robot.
+
+2.3 Build the ROS 2 packages simultaneously:
+
+```bash
+colcon build
+source install/setup.bash
+```
+
+2.4 Check the installation worked by typing:
+
+```bash
+ros2 pkg list
+```
+
+into the terminal. The output should include the following packages (`mujoco_ros2` is optional):
+
+```
+mujoco_ros2
+...
+serial_link_action_client
+serial_link_action_server
+serial_link_interfaces
+serial_link_torque_control
+```
+
+### Repository layout
+
+The package is organised as follows:
+
+```
+control_serial_link_torque/
+    ├── CITATION.cff
+    ├── CMakeLists.txt
+    ├── config/                             # Control parameters and joint/Cartesian commands
+    ├── doc/
+    ├── launch/                             # Launch files
+    ├── launch_follow_transform.sh          # Bash script for launching client & server
+    ├── launch_trajectory_tracking.sh       # Bash script for launching client & server
+    ├── LICENSE
+    ├── model/                              # URDF and XML files for different robots
+    ├── package.xml
+    ├── README.md
+    ├── rviz/                               # RViz configuration files for different scenarios
+    └── src/
+        └── joint_command_relay.cpp         # For sending commands to the mujoco_ros2 package
+```
+
+- In the `config/` folder you can modify control parameters, or the predefined trajectories for moving the robot around.
+- The `launch/` folder contains the launch files where you can modify the topic names for robot joint states, or publishing commands, etc.
+- The `model/` folder contains the URDF files for specific robots (required by `RobotLibrary`), and the MuJoCo XML files for the simulation.
+
+## ▶️ Usage
+
+Before running the demonstrations, source `install/setup.bash` from the ROS 2 workspace in each new terminal. Run the demonstration scripts from the `control_serial_link_torque/` repository.
+
+### The ROS 2 MuJoCo package
+
+If you are simulating the robot, first launch MuJoCo:
+
+```bash
+ros2 launch serial_link_torque_control mujoco.py model:=<robot>
+```
+
+Replace `<robot>` with one of the following:
+
+- `iiwa14` (default),
+- `panda`, and
+- `sawyer`.
+
+The MuJoCo ROS 2 package has a node that publishes the joint state topic (`sensor_msgs/msg/JointState`) that is needed to compute the feedback control. Without it, the action server will not run.
+
+### Trajectory Tracking
+
+Run the following bash script to launch the trajectory tracking demo:
+
+```bash
+./launch_trajectory_tracking.sh <robot>
+```
+
+This will:
+1. Launch the action server in a separate terminal,
+2. Wait 1 second, then
+3. Launch the action client in the current terminal.
+
+If you enter `options` in the terminal you should see the list of actions loaded from the YAML files in `config/<robot>/`:
+
+```
+[INFO] [1796520949.630507177] [serial_link_client]: Enter a command. Type 'options' to a see a list. Press Enter to cancel.
+options
+[INFO] [1796520953.397805490] [serial_link_client]: Available joint commands:
+[INFO] [1796520953.397840064] [serial_link_client]: - home
+[INFO] [1796520953.397845395] [serial_link_client]: - multi
+[INFO] [1796520953.397849845] [serial_link_client]: - ready
+[INFO] [1796520953.397853805] [serial_link_client]: Available Cartesian commands:
+[INFO] [1796520953.397858171] [serial_link_client]: - aft
+[INFO] [1796520953.397863583] [serial_link_client]: - down
+[INFO] [1796520953.397868754] [serial_link_client]: - fore
+[INFO] [1796520953.397872650] [serial_link_client]: - left
+[INFO] [1796520953.397876849] [serial_link_client]: - right
+[INFO] [1796520953.397887895] [serial_link_client]: - round
+[INFO] [1796520953.397892028] [serial_link_client]: - up
+[INFO] [1796520953.397896806] [serial_link_client]: Enter a command. Type 'options' to a see a list. Press Enter to cancel.
+```
+
+Start from the `ready` configuration, then try `up`, `down`, `left`, `right`, `round`, etc.
+
+> [!TIP]
+> Press `Enter` to cancel the active action.
+
+### Follow Transform
+
+Run the following script to launch the demonstration:
+
+```bash
+./launch_follow_transform.sh <robot>
+```
+
+As above, enter `options` to list the available joint trajectories. To use this demonstration:
+
+1. Move the robot to the `ready` configuration by typing it into the client terminal,
+2. Move the interactive marker in RViz until it's close to the robot endpoint transform, then
+3. Type `follow` to start the controller.
+
+Move the interactive marker in RViz to command the robot endpoint.
+
+### Configuration
+
+In the `config/` folder are several YAML files that contain parameters which are loaded at runtime.
+
+#### control_parameters.yaml
+
+This file contains two groups of parameters. The first defines the general control parameters:
+
+| Parameter | Default | Purpose |
+|-----------|---------|---------|
+| cartesian_velocity_gain | multiple | Feedback gain on endpoint velocity error. |
+| cartesian_pose_gain | multiple | Feedback gain for endpoint position and orientation error. |
+| frequency | 500 | Control and command publication frequency [Hz]. |
+| joint_position_gains | multiple | Feedback gains for joint position error. |
+| joint_velocity_gains | multiple | Feedback gains for joint velocity error. |
+| manipulability_threshold | 0.001 | Not needed for impedance control; this is used by the velocity and torque control classes. |
+| max_joint_acceleration | — | Not needed for impedance control; this is used by the velocity and torque control classes. |
+
+> [!NOTE]
+> There are parameters for the quadratic programming (QP) algorithm in the configuration file; these are not used by the `SerialLinkImpedance` class.
+
+#### tolerances.yaml
+
+These tolerances define the maximum permissible tracking errors and transform timeout before the action server aborts.
+
+| Parameter | Default | Purpose |
+|-----------|---------|---------|
+| timeout   | 0.1 | If the desired transform in the `FollowTransform` action is not published within this time, the action will abort. |
+| joint     | multiple | The maximum permissible joint position error. |
+| pose : position | 0.2 | Maximum position error norm [m] permissible, otherwise the action will abort. |
+| pose : orientation | 1.0 | Maximum orientation error [rad] permissible, otherwise the action will abort. |
+| twist : linear | 0.5 | Maximum linear velocity error [m/s] permissible, otherwise the action will abort. |
+| twist : angular | 1.0 | Maximum angular velocity error [rad/s] permissible, otherwise the action will abort. |
+
+## 🔍 Details
+
+The following diagram illustrates the main modules and the information exchanged between them.
+
+```mermaid
+flowchart BT
+
+%% Definitions
+
+subgraph RobotLibrary
+    model[Model]
+    controller[Controller]
+    trajectory[Trajectory <br> Generator]
+end
+
+subgraph ROS2[ROS 2]
+    server[Action <br> Server]
+    client[Action <br> Client]
+    updater[Model <br> Updater]
+end
+
+robot[Robot]
+
+%% Relationships
+
+client ---> |goal| server  
+controller ---> |control <br> algorithms| server
+trajectory ---> |reference <br> state| server
+server ---> |result| client
+server ---> |joint <br> torque| robot
+robot ---> |joint <br> state| updater
+updater ---> |updates| model
+model ---> |dynamics| controller
+```
+
+- The model updater node updates the robot model whenever a new joint state is received, recomputing the forward kinematics and inverse dynamics.
+- The controller uses the latest model quantities, in particular the endpoint Jacobian matrix, to compute feedback control.
+- The trajectory classes generate the desired joint or Cartesian states used by the controller.
+- The action client sends goals to the action server and coordinates the different actions.
+- The action server uses the trajectory and control classes to compute and send the required joint torques to the robot.
+
+## 📜 License
+
+Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
