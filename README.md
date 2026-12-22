@@ -1,20 +1,18 @@
 # 🔧 Serial Link Impedance Control
 
-This repository implements the `SerialLinkImpedance` control class from [RobotLibrary](https://github.com/Woolfrey/software_robot_library) using my custom [ROS2 actions servers](https://github.com/Woolfrey/server_serial_link). It features:
+This repository demonstrates the `SerialLinkImpedance` control class in [RobotLibrary](https://github.com/woolfrey/software_robot_library) using [ROS 2 action servers](https://github.com/woolfrey/server_serial_link). It features:
 
-- Joint impedance control, and
-- Cartesian impedance control.
+- Joint impedance control (joint trajectory tracking).
+- Cartesian impedance control (Cartesian control of the robot endpoint).
+- Redundancy resolution that drives the joints toward the middle of their operating range.
 
-> [!IMPORTANT]
-> The `SerialLinkImpedance` control class in RobotLibrary does **not** utilize any dynamic properties of the robot arm. This is good if you don't have an accurate dynamic model of your robot, but the trajectory tracking will be poorer compared to the `SerialLinkTorque` control class.
-
-> [!WARN]
-> The Cartesian impedance control algorithm cannot guarantee joint limit avoidance. If the robot is redundant, the default redundant task will attempt to keep the joints in the middle of their operating range.
+Three common torque-controlled robots are simulated in [MuJoCo](https://mujoco.org/) using my [ROS 2 MuJoCo bridge](https://github.com/woolfrey/mujoco_ros2). The repository can also be adapted to control a real robot, provided its URDF model is available and the appropriate hardware interface is implemented.
 
 > [!NOTE]
-> If you have an adequate dynamic model and wish to implement more sophisticated torque control then check out [this](https://github.com/woolfrey/control_serial_link_torque) instead.
+> The `SerialLinkImpedance` class does **not** use the dynamic properties of the robot arm. This is useful if you don't have an accurate dynamic model, but trajectory tracking will be poorer than with the `SerialLinkDynamic` class. If you do have an accurate model, check out the [torque control package](https://github.com/woolfrey/control_serial_link_torque) instead.
 
-This package simulates three common torque-controlled robots using [MuJoCo](https://mujoco.org/) and my  [ROS 2 MuJoCo bridge](https://github.com/woolfrey/mujoco_ros2). The repository can also be adapted to control a real robot if you have the URDF model.
+> [!WARNING]
+> This controller cannot guarantee joint limit avoidance.
 
 <p align="center">
     <img src="doc/iiwa.gif"   height="200" width="auto" loading="lazy"/>
@@ -70,11 +68,11 @@ Upon completion, a statistical summary of the tracking performance is printed.
 
 #### Joint Trajectory Tracking
 
-A trajectory class generates a cubic spline using the waypoints defined in `config/<robot_model>/joint_configurations.yaml`. The action server queries the desired state and passes it to the controller, which computes the required joint torques.
+A trajectory class generates a cubic spline using the waypoints defined in `config/<robot_model>/joint_configurations.yaml`. The action server queries the desired state and passes it to the controller, which computes the joint torques from the position and velocity errors.
 
 #### Cartesian Trajectory Tracking
 
-A trajectory class generates a _Cartesian_ spline using wayposes defined in `config/<robot_model>/endpoint_poses.yaml`. It generates the desired pose, twist, and acceleration of the robot endpoint. The controller uses these to compute feedback control and optimise the joint torques.
+A trajectory class generates a _Cartesian_ spline using wayposes defined in `config/<robot_model>/endpoint_poses.yaml`. It generates the desired pose, twist, and acceleration of the robot endpoint. The controller computes a wrench from the pose and twist errors, then maps it to joint torques using the Jacobian transpose. The desired acceleration is not used.
 
 ### Following a Transform
 
@@ -163,8 +161,8 @@ mujoco_ros2
 ...
 serial_link_action_client
 serial_link_action_server
+serial_link_impedance_control
 serial_link_interfaces
-serial_link_torque_control
 ```
 
 ### Repository layout
@@ -172,7 +170,7 @@ serial_link_torque_control
 The package is organised as follows:
 
 ```
-control_serial_link_torque/
+control_serial_link_impedance/
     ├── CITATION.cff
     ├── CMakeLists.txt
     ├── config/                             # Control parameters and joint/Cartesian commands
@@ -195,14 +193,14 @@ control_serial_link_torque/
 
 ## ▶️ Usage
 
-Before running the demonstrations, source `install/setup.bash` from the ROS 2 workspace in each new terminal. Run the demonstration scripts from the `control_serial_link_torque/` repository.
+Before running the demonstrations, source `install/setup.bash` from the ROS 2 workspace in each new terminal. Run the demonstration scripts from the `control_serial_link_impedance/` repository.
 
 ### The ROS 2 MuJoCo package
 
 If you are simulating the robot, first launch MuJoCo:
 
 ```bash
-ros2 launch serial_link_torque_control mujoco.py model:=<robot>
+ros2 launch serial_link_impedance_control mujoco.py model:=<robot>
 ```
 
 Replace `<robot>` with one of the following:
@@ -212,6 +210,9 @@ Replace `<robot>` with one of the following:
 - `sawyer`.
 
 The MuJoCo ROS 2 package has a node that publishes the joint state topic (`sensor_msgs/msg/JointState`) that is needed to compute the feedback control. Without it, the action server will not run.
+
+> [!IMPORTANT]
+> The MuJoCo ROS 2 package requires you to install the MuJoCo physics simulation. Check the [repository](https://github.com/Woolfrey/mujoco_ros2) for instructions.
 
 ### Trajectory Tracking
 
@@ -233,7 +234,6 @@ If you enter `options` in the terminal you should see the list of actions loaded
 options
 [INFO] [1796520953.397805490] [serial_link_client]: Available joint commands:
 [INFO] [1796520953.397840064] [serial_link_client]: - home
-[INFO] [1796520953.397845395] [serial_link_client]: - multi
 [INFO] [1796520953.397849845] [serial_link_client]: - ready
 [INFO] [1796520953.397853805] [serial_link_client]: Available Cartesian commands:
 [INFO] [1796520953.397858171] [serial_link_client]: - aft
@@ -241,7 +241,6 @@ options
 [INFO] [1796520953.397868754] [serial_link_client]: - fore
 [INFO] [1796520953.397872650] [serial_link_client]: - left
 [INFO] [1796520953.397876849] [serial_link_client]: - right
-[INFO] [1796520953.397887895] [serial_link_client]: - round
 [INFO] [1796520953.397892028] [serial_link_client]: - up
 [INFO] [1796520953.397896806] [serial_link_client]: Enter a command. Type 'options' to a see a list. Press Enter to cancel.
 ```
@@ -273,20 +272,20 @@ In the `config/` folder are several YAML files that contain parameters which are
 
 #### control_parameters.yaml
 
-This file contains two groups of parameters. The first defines the general control parameters:
+This file defines the control parameters:
 
 | Parameter | Default | Purpose |
 |-----------|---------|---------|
-| cartesian_velocity_gain | multiple | Feedback gain on endpoint velocity error. |
+| cartesian_velocity_gain | multiple | Feedback gain for endpoint velocity error. |
 | cartesian_pose_gain | multiple | Feedback gain for endpoint position and orientation error. |
 | frequency | 500 | Control and command publication frequency [Hz]. |
-| joint_position_gains | multiple | Feedback gains for joint position error. |
-| joint_velocity_gains | multiple | Feedback gains for joint velocity error. |
-| manipulability_threshold | 0.001 | Not needed for impedance control; this is used by the velocity and torque control classes. |
-| max_joint_acceleration | — | Not needed for impedance control; this is used by the velocity and torque control classes. |
+| joint_position_gains | multiple | Feedback gains for joint position error. Also used, scaled down, for the redundant task in Cartesian control. |
+| joint_velocity_gains | multiple | Feedback gains for joint velocity error. Also used, scaled down, for the redundant task in Cartesian control. |
+| manipulability_threshold | 0.001 | Not used for impedance control; only by the velocity and torque control classes. |
+| max_joint_acceleration | — | Not used for impedance control; only by the velocity and torque control classes. |
 
 > [!NOTE]
-> There are parameters for the quadratic programming (QP) algorithm in the configuration file; these are not used by the `SerialLinkImpedance` class.
+> The configuration file also contains parameters for the [quadratic programming (QP)](https://github.com/woolfrey/software_simple_qp) solver. These are not used by the `SerialLinkImpedance` class.
 
 #### tolerances.yaml
 
@@ -294,8 +293,8 @@ These tolerances define the maximum permissible tracking errors and transform ti
 
 | Parameter | Default | Purpose |
 |-----------|---------|---------|
-| timeout   | 0.1 | If the desired transform in the `FollowTransform` action is not published within this time, the action will abort. |
-| joint     | multiple | The maximum permissible joint position error. |
+| timeout | 0.1 | If the desired transform in the `FollowTransform` action is not published within this time, the action will abort. |
+| joint | multiple | The maximum permissible joint position error. |
 | pose : position | 0.2 | Maximum position error norm [m] permissible, otherwise the action will abort. |
 | pose : orientation | 1.0 | Maximum orientation error [rad] permissible, otherwise the action will abort. |
 | twist : linear | 0.5 | Maximum linear velocity error [m/s] permissible, otherwise the action will abort. |
@@ -333,11 +332,11 @@ server ---> |result| client
 server ---> |joint <br> torque| robot
 robot ---> |joint <br> state| updater
 updater ---> |updates| model
-model ---> |dynamics| controller
+model ---> |kinematics| controller
 ```
 
 - The model updater node updates the robot model whenever a new joint state is received, recomputing the forward kinematics and inverse dynamics.
-- The controller uses the latest model quantities, in particular the endpoint Jacobian matrix, to compute feedback control.
+- The controller uses the latest model quantities, in particular the endpoint pose and Jacobian, to compute feedback control. It does not use the inertia matrix.
 - The trajectory classes generate the desired joint or Cartesian states used by the controller.
 - The action client sends goals to the action server and coordinates the different actions.
 - The action server uses the trajectory and control classes to compute and send the required joint torques to the robot.
